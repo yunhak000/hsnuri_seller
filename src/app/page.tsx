@@ -20,6 +20,7 @@ import { buildIntegrationWorkbook } from "@/lib/excel/integrate";
 import { buildHansomMap } from "@/lib/excel/hansom";
 import { fillTrackingToOriginal } from "@/lib/excel/fillTracking";
 import { downloadZip, downloadXlsx } from "@/lib/excel/zip";
+import { loadExcelPassword, saveExcelPassword } from "@/lib/excel/password";
 import { clearState, loadState, saveState } from "@/lib/storage/storage";
 import { canVisitStep, getRestoredStep } from "@/lib/workflow";
 import { useAppUpdate } from "@/hooks/useAppUpdate";
@@ -95,7 +96,7 @@ export default function HomePage() {
   const passwordResolver = useRef<((password: string | null) => void) | null>(
     null,
   );
-  // 작업 초기화 후에도 재사용하고, 앱 업데이트 시에만 한 번 복원합니다.
+  // 마지막으로 성공한 암호는 새로고침·재접속·작업 초기화 후에도 재사용합니다.
   const sessionPassword = useRef("");
   const restoredUpdatePassword = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -108,11 +109,13 @@ export default function HomePage() {
     if (restoredUpdatePassword.current) return;
     restoredUpdatePassword.current = true;
     const url = new URL(window.location.href);
+    sessionPassword.current = loadExcelPassword();
     try {
-      sessionPassword.current = takePasswordAfterUpdate(
+      const updatePassword = takePasswordAfterUpdate(
         window.sessionStorage,
         APP_VERSION,
       );
+      if (!sessionPassword.current) sessionPassword.current = updatePassword;
     } catch {
       /* 브라우저에서 임시 저장 접근을 차단해도 원본 업로드는 허용합니다. */
     }
@@ -236,6 +239,7 @@ export default function HomePage() {
       const decrypted = await decryptFile(file, password);
       await readWorkbook(decrypted);
       sessionPassword.current = password;
+      saveExcelPassword(password);
       return decrypted;
     };
     if (sessionPassword.current) {
@@ -243,6 +247,8 @@ export default function HomePage() {
         return await tryPassword(sessionPassword.current);
       } catch (error) {
         if (errorCode(error) !== "INVALID_PASSWORD") throw error;
+        sessionPassword.current = "";
+        saveExcelPassword("");
         wrongCount++;
         lastError = "이전에 입력한 비밀번호가 맞지 않아요.";
       }

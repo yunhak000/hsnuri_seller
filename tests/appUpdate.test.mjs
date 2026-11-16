@@ -77,7 +77,7 @@ test("오프라인·서버 오류·잘못된 버전 응답은 강제 갱신을 �
     assert.equal(await fetchNewVersion("old", async () => response()), null);
 });
 
-test("비밀번호는 업데이트에 한 번만 사용하고 저장소에서 바로 지운다", () => {
+test("업데이트용 일회성 비밀번호는 사용 후 임시 저장소에서 바로 지운다", () => {
   const tab = storage();
   keepPasswordForUpdate(tab, "test-only-password", "new", 1000);
   assert.equal(takePasswordAfterUpdate(tab, "new", 1100), "test-only-password");
@@ -85,7 +85,7 @@ test("비밀번호는 업데이트에 한 번만 사용하고 저장소에서 �
   assert.equal(takePasswordAfterUpdate(tab, "new", 1200), "");
 });
 
-test("만료되거나 다른 버전·다른 탭의 비밀번호는 복원하지 않는다", () => {
+test("만료되거나 다른 버전·다른 탭의 업데이트용 비밀번호는 복원하지 않는다", () => {
   for (const [version, now] of [
     ["new", 61_001],
     ["different", 1100],
@@ -190,6 +190,83 @@ function pageHandlers(names, context) {
   );
   return context.handlers;
 }
+
+const { loadExcelPassword, saveExcelPassword } = loadModule(
+  "../src/lib/excel/password.ts",
+);
+
+function passwordUpload(saved, decrypt, entered = "replacement") {
+  const original = new ArrayBuffer(1);
+  const prompts = [];
+  const attempts = [];
+  const context = {
+    sessionPassword: { current: loadExcelPassword(() => saved) },
+    passwordResolver: { current: null },
+    saveExcelPassword: (password) => saveExcelPassword(password, () => saved),
+    readWorkbook: async (buffer) => {
+      if (buffer === original) throw new Error("encrypted");
+    },
+    decryptFile: async (_file, password) => {
+      attempts.push(password);
+      return decrypt(password);
+    },
+    errorCode: (error) => error.code,
+    setPasswordRequest: (request) => {
+      prompts.push(request);
+      context.passwordResolver.current(entered);
+    },
+  };
+  const { ensureReadable } = pageHandlers(["ensureReadable"], context);
+  return {
+    run: () => ensureReadable({ name: "orders.xlsx", arrayBuffer: async () => original }),
+    prompts,
+    attempts,
+  };
+}
+
+test("성공한 암호는 재접속 후 복원되어 입력창 없이 자동으로 시도된다", async () => {
+  const saved = storage();
+  const decrypted = new ArrayBuffer(2);
+  const first = passwordUpload(saved, () => decrypted, "remember-me");
+  assert.equal(await first.run(), decrypted);
+  assert.equal(first.prompts.length, 1);
+  const reopened = passwordUpload(saved, () => decrypted);
+  assert.equal(await reopened.run(), decrypted);
+  assert.deepEqual(reopened.attempts, ["remember-me"]);
+  assert.equal(reopened.prompts.length, 0);
+});
+
+test("저장된 암호가 틀리면 입력창을 표시하고 성공한 새 암호로 교체한다", async () => {
+  const saved = storage();
+  saveExcelPassword("old", () => saved);
+  const upload = passwordUpload(saved, (password) => {
+    if (password === "old")
+      throw Object.assign(new Error("wrong"), { code: "INVALID_PASSWORD" });
+    return new ArrayBuffer(2);
+  });
+  await upload.run();
+  assert.deepEqual(upload.attempts, ["old", "replacement"]);
+  assert.equal(upload.prompts.length, 1);
+  assert.match(upload.prompts[0].error, /비밀번호가 맞지/);
+  assert.equal(loadExcelPassword(() => saved), "replacement");
+});
+
+test("통신 오류는 저장된 암호를 지우거나 암호 입력창을 열지 않는다", async () => {
+  const saved = storage();
+  saveExcelPassword("remember-me", () => saved);
+  const upload = passwordUpload(saved, () => {
+    throw Object.assign(new Error("offline"), { code: "DECRYPT_FAILED" });
+  });
+  await assert.rejects(upload.run(), /offline/);
+  assert.equal(upload.prompts.length, 0);
+  assert.equal(loadExcelPassword(() => saved), "remember-me");
+});
+
+test("브라우저 저장소 접근이 차단되어도 암호 읽기와 저장은 예외를 던지지 않는다", () => {
+  const blocked = () => { throw new Error("blocked"); };
+  assert.equal(loadExcelPassword(blocked), "");
+  assert.doesNotThrow(() => saveExcelPassword("password", blocked));
+});
 
 test("새 버전을 감지하면 실제 업로드·출력 함수가 기존 데이터를 변경하지 않는다", async () => {
   const names = [
