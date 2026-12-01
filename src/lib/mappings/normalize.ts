@@ -1,4 +1,5 @@
 import { TChannel, TStandardRow } from "@/lib/types";
+import { OTHER_ORDER_HEADERS } from "./orderHeaders";
 
 const normName = (v: unknown) =>
   String(v ?? "")
@@ -226,7 +227,7 @@ export const normalizeRow = (
   }
 
   // MANDARINSPOON
-  const orderKey = String(row["고객주문번호"] ?? "").trim();
+  const orderKey = normText(pickRow(row, ...OTHER_ORDER_HEADERS));
   const buyerName = normName(row["보내는분성명"]);
   const buyerPhone = normPhone(row["보내는분전화번호"]);
   const receiverName = normName(row["받는분성명"]);
