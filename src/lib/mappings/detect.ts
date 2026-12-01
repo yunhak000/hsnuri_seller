@@ -1,4 +1,5 @@
 import { TChannel } from "@/lib/types";
+import { OTHER_ORDER_HEADERS } from "./orderHeaders";
 
 const hasAll = (headers: string[], required: string[]) =>
   required.every((r) => headers.includes(r));
@@ -15,7 +16,10 @@ export const detectChannelByHeaders = (headers: string[]): TChannel | null => {
     return "COUPANG";
 
   // 기타
-  if (hasAll(headers, ["고객주문번호", "보내는분성명", "받는분성명"]))
+  if (
+    hasAll(headers, ["보내는분성명", "받는분성명"]) &&
+    OTHER_ORDER_HEADERS.some((header) => headers.includes(header))
+  )
     return "MANDARINSPOON";
 
   return null;

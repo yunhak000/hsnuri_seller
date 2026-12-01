@@ -1,12 +1,12 @@
 import ExcelJS from "exceljs";
 import { TChannel, THansomResultMap } from "@/lib/types";
+import { OTHER_ORDER_HEADERS } from "../mappings/orderHeaders";
 import { readWorkbook, getFirstSheet, readHeadersAuto } from "./read";
 
-const channelOrderKeyHeader: Record<TChannel, string> = {
+const channelOrderKeyHeader: Record<Exclude<TChannel, "MANDARINSPOON">, string> = {
   NAVER: "상품주문번호",
   TOSS: "주문상품번호",
   COUPANG: "주문번호",
-  MANDARINSPOON: "고객주문번호",
 };
 
 const channelTrackingHeader: Record<TChannel, string> = {
@@ -101,15 +101,24 @@ export const fillTrackingToOriginal = async (
     ({ headers, headerRowIndex } = readHeadersAuto(ws));
   }
 
-  const keyHeader = channelOrderKeyHeader[channel];
+  const keyHeaders =
+    channel === "MANDARINSPOON"
+      ? OTHER_ORDER_HEADERS
+      : [channelOrderKeyHeader[channel]];
   const trackingHeader = channelTrackingHeader[channel];
 
-  const keyCol = findHeaderCol(headers, keyHeader);
+  const keyCols = keyHeaders
+    .map((header) =>
+      channel === "MANDARINSPOON"
+        ? headers.indexOf(header) + 1
+        : findHeaderCol(headers, header),
+    )
+    .filter((col) => col > 0);
   const trackCol = findHeaderCol(headers, trackingHeader);
 
-  if (keyCol <= 0)
+  if (!keyCols.length)
     throw new Error(
-      `${channel} 엑셀에서 주문번호 컬럼(${keyHeader})을 찾지 못했어요.`,
+      `${channel} 엑셀에서 주문번호 컬럼(${keyHeaders.join("/")})을 찾지 못했어요.`,
     );
   if (trackCol <= 0)
     throw new Error(
@@ -117,7 +126,7 @@ export const fillTrackingToOriginal = async (
     );
 
   // 지수표기/자동변환 방지
-  ws.getColumn(keyCol).numFmt = "@";
+  for (const col of keyCols) ws.getColumn(col).numFmt = "@";
   ws.getColumn(trackCol).numFmt = "@";
 
   // ✅ NAVER 날짜 컬럼들이 숫자로 보이는 문제 해결
@@ -163,7 +172,9 @@ export const fillTrackingToOriginal = async (
   for (let r = headerRowIndex + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
 
-    const key = String(row.getCell(keyCol).value ?? "").trim();
+    const key = keyCols
+      .map((col) => String(row.getCell(col).value ?? "").trim())
+      .find(Boolean);
     if (!key) continue;
 
     const tracking = hansomMap.get(key);

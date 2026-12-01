@@ -24,6 +24,10 @@ const HEADER_KEYWORDS = [
   "수취인명",
   "구매자명",
   "통합배송지",
+
+  // 기타 양식
+  "보내는분성명",
+  "받는분성명",
 ];
 
 export const readHeadersFromRow = (ws: ExcelJS.Worksheet, rowIndex: number) => {
